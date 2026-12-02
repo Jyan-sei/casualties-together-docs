@@ -11,7 +11,7 @@ export default defineConfig({
   appearance: "dark",
   themeConfig: {
     nav: [
-      { text: "Casu Together", link: "https://casutogether.com/skineditor/" },
+      { text: "Casu Together", link: "https://github.com/creaturefeaturelarry/casualties-together" },
       { text: "Skin editor", link: "https://casutogether.com/skineditor/" },
       { text: "Save editor", link: "https://casutogether.com/saveeditor/" },
       { text: "Roadmap", link: "https://casutogether.com/roadmap/" },
