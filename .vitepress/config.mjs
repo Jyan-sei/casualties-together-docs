@@ -6,6 +6,7 @@ export default defineConfig({
   title: "Casualties Unknown multiplayer mod",
   description: "Modder documentation for the Casualties Unknown multiplayer mod on Casu Together.",
   base: "/docs/",
+  srcDir: "docs",
   lang: "en-US",
   themeConfig: {
     nav: [
