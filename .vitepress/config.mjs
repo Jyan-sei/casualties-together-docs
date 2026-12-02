@@ -8,7 +8,7 @@ export default defineConfig({
   base: "/docs/",
   srcDir: "docs",
   lang: "en-US",
-  appearance: "dark",
+  appearance: "force-dark",
   themeConfig: {
     nav: [
       { text: "Casu Together", link: "https://github.com/creaturefeaturelarry/casualties-together" },
