@@ -3,7 +3,7 @@ import { defineConfig } from "vitepress";
 const GITHUB_REPO = "Jyan-sei/casualties-together-docs";
 
 export default defineConfig({
-  title: "Casualties Unknown multiplayer mod",
+  title: "Casualties: Together",
   description: "Modder documentation for the Casualties Unknown multiplayer mod on Casu Together.",
   base: "/docs/",
   srcDir: "docs",
