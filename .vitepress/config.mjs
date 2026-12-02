@@ -30,9 +30,17 @@ export default defineConfig({
         items: [
           { text: "Architecture", link: "/architecture" },
           { text: "Configuration", link: "/configuration" },
-          { text: "Modder guide", link: "/modder-guide" },
           { text: "Compatibility", link: "/compatibility" },
           { text: "Debugging", link: "/debugging" },
+          {
+            text: "Modder guide",
+            link: "/modder-guide",
+            collapsed: false,
+            items: [
+              { text: "Custom messages", link: "/modder-guide#custom-messages" },
+              { text: "Samples", link: "/modder-guide#samples" },
+            ],
+          },
           { text: "Changelog", link: "/changelog" },
         ],
       },
