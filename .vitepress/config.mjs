@@ -8,11 +8,13 @@ export default defineConfig({
   base: "/docs/",
   srcDir: "docs",
   lang: "en-US",
+  appearance: "dark",
   themeConfig: {
     nav: [
       { text: "Casu Together", link: "https://casutogether.com/skineditor/" },
       { text: "Skin editor", link: "https://casutogether.com/skineditor/" },
       { text: "Save editor", link: "https://casutogether.com/saveeditor/" },
+      { text: "Roadmap", link: "https://casutogether.com/roadmap/" },
     ],
     sidebar: [
       {
