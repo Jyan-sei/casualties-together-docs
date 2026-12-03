@@ -1,24 +1,23 @@
 # Architecture
 
-This page is a bird's-eye view of **Casualties: Together** (the multiplayer mod). The goal is to explain what the game still runs on your PC, what the mod turns off or simplifies, and how objects stay in sync without melting everyone's CPU.
+This page is a bird's-eye view of **Casualties: Together**'s culling and sync system.  
+Goal: Explain the many performance optimizations baked into the mod, how they may affect your mod, and how Together syncs data.
 
 If you only remember three ideas:
 
 1. **The host is in charge.** Most world changes are validated or applied on the host, then sent to clients.
-2. **Not everything runs like single-player.** Far away players, buildings, and props are often **parked** so Unity does not simulate them every frame.
-3. **Vanilla sync and mod sync are different layers.** Together moves stock items, bodies, and buildings over its network layer. **CUCoreLib** adds another path for mod-registered content (see [Compatibility](./compatibility.md)).
+2. **Not everything runs like single-player.** Far away players, buildings, and props are often **parked (gameobject = off)** so Unity does not simulate them or run their scripts every frame.
+3. **CUCoreLib is required by the MP mod - specifically to make your life easier.** Together moves vanilla items, bodies, and buildings over its network layer. **CUCoreLib** adds a way for mod-registered content to be present on clients games - even if they don't have all of the hosts mods (see [Compatibility](./compatibility.md)).
 
 ## Host, clients, and "who simulates what"
 
 In a session there is one **host** (they run the world authority) and one or more **clients** (they send actions, receive state, and run a trimmed local simulation).
 
-Together does **not** try to be a full competitive netcode stack. There is little client prediction, no strict network ownership model, and no anti-cheat story. It is built for co-op: you see your friends, share a run, and the host keeps the world consistent.
-
-When you mod on top of this, treat **the host as source of truth** for anything that changes the world after join (damage, spawns, custom state). Clients should ask or notify, not silently assume everyone will match.
+When you mod on top of this, treat **the host as source of truth** for anything that changes the world after join (damage, spawns, custom state). Clients should ask for data from, or actively send it to the host. The host should then ensure it's broadcast to the relevant clients.
 
 ## How syncing works (vanilla multiplayer layer)
 
-Together uses a **LiteEntitySystem** style entity sync (often shortened to LES in internal logs). World objects that participate in multiplayer get a networked identity (for example `SyncInfo` for items, `SyncBody` / `NetBody` for characters).
+Together uses a **LiteEntitySystem** for entity sync (often shortened to LES in logging). World objects that participate in multiplayer get a networked identity (for example `SyncInfo` for items, `SyncBody` / `NetBody` for characters) - AKA a "NetID"
 
 Rough flow for something that happens in the world:
 
@@ -44,19 +43,23 @@ This is separate from **CUCoreLib's** registry sync (items you registered in cod
 
 ## Culling and performance (why the game feels "lighter" online)
 
-Single-player simulates a lot every frame. Together adds **culling** so clients (and sometimes the host) do not run the full game on things you cannot see or do not need right now.
+Single-player simulates a lot every frame. Together adds **culling** so clients (and sometimes the host) do not run the full game on things you cannot see or do not need right now, and heavily simplifies some scripts that don't need to run on the clients.
 
-### ChunkSleep (the 3×3 chunk window)
+### ChunkSleep
 
-**ChunkSleep** tracks items and buildings in world chunks. Things outside the active chunk window around players can be **deactivated** (`SetActive(false)`). Colliders go to sleep with the object, so distant loot piles and furniture stop costing physics and update time.
+**ChunkSleep** is the list of watched items and buildings. The host sync scan reads it, and other mods can query it. It does not turn objects off.  
+Want to know what objects are inside a chunk? `ChunkSleep.Report(chunk, list)` or `ChunkSleep.Report(worldPosition, list)` clears a `List<ChunkSleep.ChunkObject>` and fills it. Each entry is the object, whether that object is inactive (`Asleep`), and whether `Ignore` opted it out. Tiles and fluids are not in it.
 
-Think of it as: "only the neighborhood near the squad gets the full simulation."
+`Ignore` tells **CullWorld** to leave that object active. There is no undo for the rest of the session. A destroyed object drops its own opt-out; a type opt-out stays.
+
+- `ChunkSleep.Ignore(typeof(MyBehaviour))` once, at startup. Any watched object with that component on itself or a child stays on. This is the one to use when every instance of a script must keep running.
+- `ChunkSleep.Ignore(gameObject)` on the item or building object itself, (usually) when that instance is spawned. A child object does not match. Remember, turning off the gameobject stops its scripts from running! This is the main case you will want to use.
 
 ### CullWorld (camera distance culling)
 
-When **CpuAdv** is enabled in config, **CullWorld** also parks **props** and **enemies** that sit outside the camera view (with configurable wake distances). It works together with ChunkSleep: chunks decide broad regions; the camera pass decides fine-grained wake/sleep for things near the edge of what you see.
+**CullWorld** is the cull. It parks props, enemies, items, and buildings outside the camera view, plus a configurable buffer zone (props default to 8 units, enemies to 60), by calling `SetActive(false)`. That stops physics and scripts on the object. It also turns off tilemap chunk renderers that do not overlap that view.
 
-Labs depth (biome depth 11) is treated specially and skips some of this logic.
+The labs layer (Earth) is left out of CullWorld, because that layer is easy to break. This may change.
 
 ### FarBody (remote players off-screen)
 
@@ -64,45 +67,61 @@ On a **client**, another player's character can be **parked** when they are outs
 
 - Their `Body.Update` is skipped (`FarBody.Parked`).
 - Many behaviours on that `NetBody` are disabled and rigidbodies stop simulating.
-- The root still moves when sync packets say they moved (you keep a believable position for map markers and arrows).
+- The root still moves when sync packets say they moved (so that people who hold shift will still get accurate positions).
 
 When they walk back into range, behaviours wake up again and `Body.Update` returns.
 
-**Your own body** always runs normal update logic (with a few multiplayer-specific tweaks in patches).
+**Your own body** always runs normal update logic (with a few multiplayer-specific performance tweaks in patches).
 
-### BuildingEntity.Update on clients
+### BuildingEntity.Update on clients is limited.
 
-On clients, `BuildingEntity.Update` is replaced with a **prefix that returns false** for normal ticking. Buildings still get state from sync (health, death FX, backgroundify, seating fixes). The host (or local single-player) is where building simulation still matters.
+On clients, `BuildingEntity.Update` is replaced with a **prefix that returns false** for normal ticking. Buildings still get state from sync (health, for example). The host (or local single-player) is where building simulation still matters.
 
-Physics mode for building rigidbodies is managed when objects wake (`Dynamic` near players, `Static` when far), coordinated with ChunkSleep and CullWorld.
+Physics mode for building rigidbodies is managed when objects wake (`Dynamic` near players, `Static` when far), applied when CullWorld turns the object on.
 
-### Other frame cuts (still "vanilla", just throttled)
+### Other optimizations
 
-**FrameCuts** and related optimizers spread expensive work across frames (for example some crystal effects tick on a slow schedule instead of every `Update`). That is not multiplayer-only, but it matters more when four people are in one world.
+**FrameCuts** and related optimizers spread expensive work across frames (for example some crystal effects tick on a slow schedule instead of every `Update`). 
 
-## Vanilla vs multiplayer: what still runs
+## Vanilla vs multiplayer cheatsheet
 
-| Area | Single-player | Together (typical client) |
-|------|----------------|---------------------------|
-| Your `Body.Update` | Full game logic | Full logic, plus MP overrides (pointing, some visuals) |
-| Remote `Body.Update` | N/A | **Skipped** when parked (`FarBody`) |
-| `BuildingEntity.Update` | Full | **Skipped** on clients; sync drives state |
-| Distant items / buildings | Active if loaded | Often **deactivated** (`ChunkSleep`) |
-| Off-camera props / enemies | Active | Often **culled** (`CullWorld`, if CpuAdv on) |
-| Brain / dying alone scans | Always local | Host scores everyone; client mostly scores **local** body |
-| World generation | Local | Host-driven; clients follow |
+| Area                       | Vanilla          | Multiplayer                                               |
+| -------------------------- | ---------------- | --------------------------------------------------------- |
+| Your `Body.Update`         | Full game logic  | Full logic, plus MP overrides (pointing, some visuals)    |
+| Remote `Body.Update`       | N/A              | **Skipped** when parked (`FarBody`)                       |
+| `BuildingEntity.Update`    | Full             | **Skipped** on clients; sync drives state                 |
+| Distant items / buildings  | Active if loaded | Often **deactivated** (`CullWorld`)                       |
+| Off-camera props / enemies | Active           | Often **culled** (`CullWorld`)                            |
+| Brain / dying alone scans  | Always local     | Host checks everyone; client mostly checks **local** body |
+| World generation           | Local            | Host-driven; clients follow                               |
 
-None of this means "multiplayer is fake." It means **clients do not replicate the entire single-player simulation for the whole map at once.** The host still advances the session; clients render and predict only what they must.
+Essentially, **clients do not replicate the entire single-player simulation for the whole map at once.** The host handles most of the work; clients render and predict only what they must. All of the above culling fixes and other optimizations give the host the FPS required in order to take on this load without lagging horribly.
 
 ## Authority cheatsheet for modders
 
-| You want to… | Safer pattern |
-|--------------|----------------|
+| You want to…                               | Safer pattern                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------------ |
 | Change health, bleeding, broken limb flags | Use CUCoreLib `MultiplayerApi.Apply` / `ApplyAbsolute` so clients route through host |
-| Spawn a custom registered item | Register with CUCoreLib; let content sync create the definition on join |
-| Run custom C# on use / attack | Clients need your mod installed; see [Compatibility](./compatibility.md) |
-| Store mod progress (unlocks, markers) | `RegisterSyncModule` snapshot on join, then broadcast when it changes |
-| Fire-and-forget effects (sound, chat) | Custom message handlers |
+| Spawn a custom registered item             | Register with CUCoreLib; let content sync create the definition on join              |
+| Run custom C# on use / attack              | Clients need your mod installed; see [Compatibility](./compatibility.md)             |
+| Store mod progress (unlocks, markers)      | `RegisterSyncModule` snapshot on join, then broadcast when it changes                |
+| Fire-and-forget effects (sound, vfx)       | Custom message handlers                                                              |
+
+The host's copy of the world is the one that counts. A client draws what it is told and can ask for something to happen. Damage, a spawn, or a saved flag is applied on the host, then sent back out so every machine matches.
+
+For modders, Together works in tandem with CCL to make your life easier.
+
+An item, a character, or a building that has a network id is updated by the host: where it is, and the usual state the game already knows how to send. Clients keep a matching object and follow those updates. A player who joins mid-game first receives a snapshot of what already exists, then the smaller updates after that.
+
+**CUCoreLib** shares definitions. Your item, liquid, or locale has to mean the same thing on every machine before Together can spawn it. Registering it, and the content sync that runs on join, does precisely that. A changing number you invented (a charge meter, a quest step, a marker) is not part of that definition - custom methods will not run! But, CCL has pre-made systems you can use to sync things like tool damage, durability, custom containers, sprites, and so on - even if clients dont have your mod!
+
+That gap is what the authority cheatsheet table above is for.
+
+- A one-shot event, such as a sound, a flash, or "this swing hit that body," is a message. The client tells the host. The host checks it and applies the real change. Everyone else only plays the result.
+- Health and limbs go through `MultiplayerApi.Apply`, so a client does not write them on its own copy.
+- Something that must already be true when a player joins (unlocks, markers, world flags) is a sync module. The host keeps the snapshot, sends it on join, and sends it again when it changes.
+- Spawn the world object on the host. A client `Instantiate` stays on that client and likely breaks. Ask the host to create it, and Together will hand the new object a network id automagically.
+- Again, your C# still has to be installed on any machine that should run it. A client without your plugin can see a registered item and will not run your use or attack code. **DO NOT** make a mod that automatically syncs your mods code with other players, this is highly dangerous!
 
 ## Related reading
 
