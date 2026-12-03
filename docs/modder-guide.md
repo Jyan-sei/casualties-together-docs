@@ -13,7 +13,8 @@ Official CUCoreLib API reference (online):
 3. **Route gameplay changes through the host** (`MultiplayerApi.Apply`, server handlers, sync modules).
 4. **Use messages** for anything that is not already covered.
 
-Single-player code paths often "just work" on the host. Clients need explicit networking for state that is not in the automatic tables.
+Single-player mods often "just work" on the host.   
+But that's the problem. They *just* work on the host.
 
 ## Custom messages
 
@@ -106,7 +107,7 @@ public static class UnlockGate
 
 ### When to use sync modules instead
 
-Messages are for **events**. `RegisterSyncModule` is for **bulk state** someone needs on join (markers, tech tree, custom world flags). Capture JSON on the host, apply on client:
+Messages are for **events**. `RegisterSyncModule` is for **bulk state** someone needs on join. Capture JSON on the host, apply on client:
 
 ```csharp
 MultiplayerApi.RegisterSyncModule(
@@ -117,13 +118,13 @@ MultiplayerApi.RegisterSyncModule(
 
 If it changes mid-session, host calls `MultiplayerApi.BroadcastSnapshot()`.
 
-## Samples
+## Samples (These docs are WIP and samples have not been rigorously tested yet)
 
 The samples below are teaching sketches. Namespaces, item ids, and attack hooks must match **your** registration code. They assume a reference to **Together** (`using Together;`) for helpers such as `GetNetBody()` and `NetBody.TryGetNetBodyFromId`. Body network ids are `ushort` values (`knetid`); use `body.GetNetBody().netId.id` in payloads, not a nonexistent `NetBody.id`. Item references use `item.TryGetSyncInfo` (Together) or `NetObjectRegistry.TryGetSyncInfo` and `SyncInfo.syncId`, not `item.syncInfo`. Always test host-only, client-only, and host+client without your mod on one peer.
 
 ### Sample 1: Custom item melee attack (host applies damage)
 
-**Story:** Your mod adds a melee weapon. The attacking player presses use. Clients tell the host who was hit. The host applies damage so everyone stays consistent.
+Your mod adds a melee weapon. The attacking player presses use. Clients tell the host who was hit. The host applies damage so everyone stays consistent.
 
 ```csharp
 using CUCoreLib.Networking;
@@ -220,7 +221,7 @@ public static class StunBatNetwork
 
 ### Sample 2: Custom liquid drinking effect
 
-**Story:** You registered a custom drink in CUCoreLib. When a player drinks, you want a custom moodle or energy spike. Drinking already routes through body logic; you add a networked follow-up.
+**Y**ou registered a custom drink in CUCoreLib. When a player drinks, you want a custom moodle or energy spike. Drinking already routes through body logic; you add a networked follow-up.
 
 ```csharp
 using CUCoreLib.Networking;
@@ -296,7 +297,7 @@ public static class GlowJuiceDrink
 
 ### Sample 3: Projectile changes player health
 
-**Story:** Your mod fires a custom projectile. On impact, apply limb or body damage through the host.
+Your mod fires a custom bullet. On impact, apply limb or body damage through the host.
 
 ```csharp
 using CUCoreLib.Networking;
@@ -364,11 +365,11 @@ public static class FoamDartHit
 }
 ```
 
-**Takeaway:** projectiles should report **impact events**, not silently mutate remote bodies on the shooting client.
+**Takeaway:** projectiles should report **impact events**, to ensure position desync on the host between players doesn't cause "fake hits".
 
 ### Sample 4: Custom item data (extra fields on an item)
 
-**Story:** Your item stores charge in CUCoreLib **CustomData**. Registry sync shares the type; runtime charge changes need a host broadcast.
+**Y**our item stores charge in CUCoreLib **CustomData**. Registry sync shares the type; runtime charge changes need a host broadcast.
 
 ```csharp
 using CUCoreLib.Networking;
@@ -451,15 +452,15 @@ static class MyBatteryData
 
 ### Sample 5: Custom enemy (spawn, movement, contact damage)
 
-**Story:** You built a hostile from scratch (prefab, movement, contact damage). The **host** spawns it and runs AI plus hit logic. Clients get the same synced world entity vanilla hostiles use: movement replicates with the entity; contact damage stays consistent when the host applies it.
+You built a hostile from scratch (prefab, movement, contact damage). The **host** spawns it and runs AI plus hit logic. Clients get the same synced world entity vanilla hostiles use: movement replicates with the entity; contact damage stays consistent when the host applies it.
 
 **Prerequisites:** **Together** (`Net`, sync ids on world objects). Register the hostile as a **CUCoreLib building** so joiners get the definition (including **sprite** over the content snapshot). Your spawn AI and damage stay **host-only** in your plugin. Complex AI and enemies will probably need both host/client to have the plugin. See [Compatibility](./compatibility.md).
 
 The sketch has three parts you wire to your real prefab id:
 
-1. **`CustomEnemyFactory`**: host creates the world object (CUCoreLib building spawn) so Together assigns a `SyncInfo`.
-2. **`CustomEnemyController`**: lives on the prefab; only the host (or single-player) runs movement and contact damage.
-3. **`CustomEnemySpawn`**: optional client request + cosmetic broadcast; call `Register()` once at plugin load.
+1. `CustomEnemyFactory`: host creates the world object (CUCoreLib building spawn) so Together assigns a `SyncInfo`.
+2. `CustomEnemyController`: lives on the prefab; only the host (or single-player) runs movement and contact damage.
+3. `CustomEnemySpawn`: optional client request + cosmetic broadcast; call `Register()` once at plugin load.
 
 ```csharp
 using CUCoreLib.Networking;
@@ -630,6 +631,69 @@ public static class CustomEnemySpawn
 - `Instantiate` on a client (duplicates or invisible peers).
 - AI or contact damage on every peer. No need! Host simulates for everyone.
 - `FindObjectsOfType` every frame for targets (see [Rules of thumb](#rules-of-thumb)).
+
+### Sample 6: List players and lower one mood
+
+The living players are already on `ScavPlayer.AllLivingPlayers`. Return a copy so your code does not edit Together's list. Mood is `Body.happiness`. The medical sync already carries that field, so the host writes it with `MultiplayerApi.Apply` and the other machines follow.
+
+```csharp
+using System.Collections.Generic;
+using CUCoreLib.Networking;
+using Newtonsoft.Json.Linq;
+using Together;
+
+public static class MoodDesk
+{
+    const string Channel = "mymod.mood.lower";
+
+    public static void Register()
+    {
+        MultiplayerApi.RegisterServerHandler(Channel, OnLower);
+    }
+
+    // A copy of the players who are currently alive.
+    public static List<ScavPlayer> LivingPlayers()
+    {
+        return new List<ScavPlayer>(ScavPlayer.AllLivingPlayers);
+    }
+
+    public static ScavPlayer FindLiving(string name)
+    {
+        foreach (ScavPlayer player in ScavPlayer.AllLivingPlayers)
+        {
+            if (player != null && player.playerName == name)
+                return player;
+        }
+        return null;
+    }
+
+    // Call from a button or console command. The host applies the mood change.
+    public static void LowerMood(string playerName)
+    {
+        if (!MultiplayerApi.IsRunning || MultiplayerApi.IsHost)
+        {
+            ScavPlayer player = FindLiving(playerName);
+            if (player != null && player.body != null)
+                MultiplayerApi.Apply(player.body, "happiness", -10f);
+            return;
+        }
+
+        MultiplayerApi.SendToServer(Channel, new JObject { ["name"] = playerName });
+    }
+
+    static JToken OnLower(JToken request)
+    {
+        ScavPlayer player = FindLiving((string)request["name"]);
+        if (player == null || player.body == null)
+            return new JObject { ["ok"] = false };
+
+        MultiplayerApi.Apply(player.body, "happiness", -10f);
+        return new JObject { ["ok"] = true };
+    }
+}
+```
+
+**Takeaway:** read the player list anywhere. Write mood on the host. `Apply` with `"happiness"` and `-10` is the ten-point drop, and the medical sync sends the new value out.
 
 ## Testing checklist
 

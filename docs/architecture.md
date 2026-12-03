@@ -123,6 +123,17 @@ That gap is what the authority cheatsheet table above is for.
 - Spawn the world object on the host. A client `Instantiate` stays on that client and likely breaks. Ask the host to create it, and Together will hand the new object a network id automagically.
 - Again, your C# still has to be installed on any machine that should run it. A client without your plugin can see a registered item and will not run your use or attack code. **DO NOT** make a mod that automatically syncs your mods code with other players, this is highly dangerous!
 
+### Crafting
+
+The crafting menu is already networked. One click reserves the ingredients on that player, then the host spends them and spawns the result. If the host denies the craft, it writes nothing. You do not send your own craft message for the normal menu.
+
+To start a craft from code, call `CraftCommit.Request(camera, recipe)`. It uses the local body and that recipe's index in `Recipes.recipes`, so every machine that can craft it needs the same recipe list.
+
+- On the host, the call finishes before it returns. `CraftStep.Accepted` says whether it worked, and `CraftStep.Reason` says why not.
+- On a client, the first call returns `Pending`. Call `Request` again, with any recipe, to poll that same attempt. When the host's receipt arrives, that call returns the result and clears the step. Only one attempt is open at a time.
+
+`CraftReason` is `Ok`, `Missing`, `Unreachable`, `Taken`, `Unconscious`, `BadRecipe`, `SpawnFailed`, or `StillSyncing`.
+
 ## Related reading
 
 - [Compatibility](./compatibility.md) (CUCoreLib + clients without your mod)

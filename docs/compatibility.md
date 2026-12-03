@@ -1,6 +1,7 @@
 # Compatibility
 
-Multiplayer modding has two audiences: players in your lobby, and **other mod authors** trying not to break each other. This page focuses on **CUCoreLib** and how it cooperates with **Casualties: Together**.
+You should think of two 'audiences' when making multiplayer compatible mods. Players, and **other mod authors**. Please.  
+This page focuses on **CUCoreLib** and how it cooperates with **Casualties: Together** in order to help alleviate mod incompatibilities.
 
 ## Start here for content mods
 
@@ -8,25 +9,28 @@ If you are making **new items, liquids, blocks, buildings, loot, or locale strin
 
 **[Multiplayer sync (CUCoreLib docs)](https://cucorelib.jimmyking.dev/docs/multi-mod-compatibility/)**
 
-That doc is the maintained reference for APIs and tables of what crosses the wire. This site explains how Together behaves underneath; CUCoreLib explains how **your mod** plugs into it.
+That doc is the maintained reference for APIs and tables of what is actually networked.  
+Our doc pages here explains how Together behaves underneath - overarching explanations for understanding and troubleshooting; CUCoreLib explains how **your mod** plugs into it, and how to mod in general. Great resource!!
 
 ### Why we recommend CUCoreLib for basic item mods
 
-For "I added a syringe / gun / food item" style mods, CUCoreLib is usually the path of least pain:
+For "I added a syringe / container / food item" style mods, CUCoreLib is usually the path of least pain for the most gain:
 
 1. You **register** the item once in code (sprites, stats, categories).
 2. On join, the host pushes registry data to everyone automatically (the `items`, `liquids`, `locale`, and related modules).
 3. When the item exists as a world entity, Together's normal entity sync can move it around like any other synced item.
 
-You do **not** need to hand-write packets for "please spawn item id 42" unless you are doing something exotic.
+You do **not** need to hand-write packets for "please spawn item id 42" unless you are doing something exotic.  
+  
+Boom, you're done!
 
-If you skip CUCoreLib and only patch the game locally, other players will not share your definitions, and the host cannot reason about your content.
+If you skip CUCoreLib and only patch the game locally, other players will not share your definitions, and clients just won't see your content - and it could even cause desync and break MP if used in multiplayer!
 
 ## "They don't have my mod installed" (visual sync vs code sync)
 
 This confuses people the first time, so here is the plain version.
 
-CUCoreLib splits multiplayer into two buckets (names from their docs):
+CUCoreLib splits multiplayer into two groups: Content and State.
 
 ### Content (definitions)
 
@@ -47,41 +51,22 @@ So: **looks and registry-backed fields can sync; your C# logic does not.**
 
 That does **not** magically replicate. You either:
 
-- Use **`RegisterSyncModule`** to ship a JSON snapshot on join (and refresh when needed), or
-- Send **`MultiplayerApi` messages** for events, or
-- Use **`Apply` / `ApplyAbsolute`** for supported body and limb fields.
+- Use `RegisterSyncModule` to ship a JSON snapshot on join (and refresh when needed), or
+- Send `MultiplayerApi` **messages** for events, or
+- Use `Apply` **/** `ApplyAbsolute` for supported body and limb fields.
 
 Together itself already syncs vanilla entities (items on ground, bodies, many building health values). CUCoreLib adds the mod-specific registry and helper APIs on top.
 
-## Together version pairing
-
-CUCoreLib releases track specific Together versions (see their GitHub releases). If versions mismatch, you may get load errors or missing API bridges.
-
-Practical rule for modders:
-
-- Pin **Together** and **CUCoreLib** versions your mod was built against.
-- Tell players the pair in your readme.
-- Test join with **host has mod / client does not** and **both have mod** for every release.
-
 ## Mixing multiple mods
 
-| Scenario | What usually happens |
-|----------|-------------------------|
-| Two mods register different items via CUCoreLib | Both registries merge on join if both are loaded on the host |
-| Client missing a dependency mod | They may see content but not run logic (see above) |
-| Two mods patch the same Harmony target | Load order wins; test together |
-| Mod keeps private static state | You must sync it yourself |
+| Scenario                                        | What usually happens                                                                                                                   |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Two mods register different items via CUCoreLib | Both registries merge on join. Yay!                                                                                                    |
+| Client missing a dependency mod. No CCL!        | They may see content but not run logic (see above)                                                                                     |
+| Two mods patch the same Harmony target          | Load order wins; test together. Making an optimization mod? Test it against other popular optimization mods so they can work together! |
+| Mod keeps private static state                  | You must sync it yourself                                                                                                              |
 
-There is no global mod sandbox. Respect namespaces on message channels (`yourmod.event`, not `shout`).
-
-## When *not* to use automatic content sync
-
-Stick to custom messages or sync modules when:
-
-- You mutate game singletons Harmony-style without registering content.
-- You store large procedural worlds per session.
-- You need client-specific secrets or auth.
-- You depend on timing that only exists in your patch.
+Respect namespaces on message channels (`yourmod.event`, not `shout`).
 
 ## Related reading
 

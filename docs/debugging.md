@@ -1,22 +1,20 @@
 # Debugging
 
-Together ships a lot of optional logging. None of it should be required for normal play. It exists so hosts, testers, and modders can answer: "did the packet arrive, who applied it, and why is this body parked?"
+I call this my FIIIINND THE BUG - INATOR!!!
 
-## Two layers: `verbose` and findthebuginator
+## Multiplayer `verbose` 
 
-### Multiplayer `verbose`
-
-Many systems gate logs behind **`Multiplayer.verbose`** (toggled from the mod console, for example dev / `mpverbose` style commands). When verbose is on:
+Many systems gate logs behind `Multiplayer.verbose` (toggled from the console:`mpverbose`). When verbose is on:
 
 - Network send/receive paths log more often.
-- Inventory and medical code may print client vs server lines.
-- **FindTheBugReports** runs its periodic scans.
+- Inventory and medical code print client vs server lines.
+- **FindTheBugReports** runs its periodic scans based on its loaded files.
 
 Verbose is **runtime only**. It is not the same as setting a cfg key (though the two can overlap).
 
 ### findthebuginator (evidence logging)
 
-**findthebuginator** is the community nickname for the probe stack in **KrokV5Optimization** (bundled with Together). In code you will see:
+**findthebuginator** is the probe stack we use for heavy logging. In code you will see:
 
 - `FindTheBugInator` (timing scopes, frame budgets)
 - `FindTheBugReports` (world evidence, bags, layers)
@@ -31,16 +29,14 @@ Log lines are prefixed with:
 #### Turning it on
 
 1. **Config:** `BepInEx/config/CasualtiesMP.cfg`
-
    ```ini
-   [Probe]
-   FindTheBug = true
-   BugLog = true
-   InvTrace = false
-   ReportSeconds = 160
+    [Probe]
+    FindTheBug = true
+    BugLog = true
+    InvTrace = false
+    ReportSeconds = 160
    ```
-
-2. **Runtime:** enable **`verbose`** in the multiplayer console. Evidence hooks also treat verbose as "on" even if `FindTheBug` was false.
+2. **Runtime:** enable `verbose` in the multiplayer console. Evidence hooks also treat verbose as "on" even if `FindTheBug` was false.
 
 `FindTheBug = false` skips installing some Harmony evidence hooks until verbose forces them back on.
 
@@ -61,8 +57,6 @@ Every ~10 seconds (while active), you may see bands like `steamcb`, `transport`,
 
 ## Hooking your own optional MP logging
 
-You do not need to fork Together to add logs. Prefer **wrapping the same gates** so players are not spammed by default.
-
 ### Example A: respect `Multiplayer.verbose`
 
 ```csharp
@@ -81,9 +75,9 @@ public static class MyModLog
 }
 ```
 
-### Example B: piggyback findthebuginator throttling
+### Example B: piggyback findthebuginator
 
-`FindTheBugReports.Say(topic, detail)` already rate-limits and prefixes lines. Only call it when verbose is on (it checks `log.verbose` internally):
+`FindTheBugReports.Say(topic, detail)` already rate-limits and prefixes lines to avoid lag. Only call it when verbose is on (it checks `log.verbose` internally):
 
 ```csharp
 using Together;
@@ -98,13 +92,9 @@ public static class MyModEvidence
 }
 ```
 
-Use a **unique topic prefix** (`mymod.*`) so grep is easy.
+Tip: Use a **unique topic prefix** (`mymod.`*) so grep is easy!
 
-### Example C: CUCoreLib custom messages for live telemetry
-
-For cross-mod tooling, prefer CUCoreLib channels instead of patching Together logs. See [Custom messages](./modder-guide.md#custom-messages) in the modder guide.
-
-### Example D: Harmony postfix with a config entry
+### Example C: Harmony postfix with a config entry
 
 If you need always-available diagnostics in your own plugin:
 
@@ -140,11 +130,8 @@ Ship it **off by default**. Tell your evil tester minions to enable it when repr
 | Desync after fast travel | ChunkSleep wake lag; wait a moment or move camera |
 | Nothing logs | `verbose` off and `FindTheBug` false |
 
-## Log locations
+## When in doubt, add more logs!!  
 
-- **BepInEx console** (in-game overlay) for most `log.l` / `LogInfo` output.
-- **BepInEx LogOutput.log** in the game folder for full session history.
-- Filter for `[findthebuginator]`, `[MyMod]`, or CUCoreLib channel names.
 
 ## Related reading
 
