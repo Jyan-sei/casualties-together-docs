@@ -21,6 +21,13 @@ export default defineConfig({
         text: "Getting started",
         items: [
           { text: "Introduction", link: "/" },
+          { text: "Building", link: "/building", collapsed: false,
+            items:[
+              {text: "Project Setup", link: "/building#project-setup" },
+              {text: "Windows", link: "/building#windows" },
+              {text: "Linux", link: "/building#linux" },
+            ]
+          }
         ],
       },
       {
